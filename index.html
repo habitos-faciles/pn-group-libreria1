@@ -370,6 +370,8 @@ let state = {
   catFilter: 'Todas',
   searchQuery: '',
   searchQueryClientes: '',
+  searchQueryInventario: '',
+  searchQueryKitProducto: '',
   enviosNovedades: {},
   cotizaciones: [],
   cotizacionItems: [],
@@ -707,6 +709,18 @@ function productById(id){ return state.products.find(p=>p.id===id); }
 function nextId(prefix, list){
   let n = 1; while(list.some(x=>x.id === prefix+n)) n++; return prefix+n;
 }
+function filtrarSelectProductos(selectId, query){
+  const select = document.getElementById(selectId);
+  if(!select) return;
+  const q = query.trim().toLowerCase();
+  let primeraVisible = null;
+  Array.from(select.options).forEach(opt=>{
+    const coincide = !q || opt.textContent.toLowerCase().includes(q);
+    opt.hidden = !coincide;
+    if(coincide && primeraVisible===null) primeraVisible = opt;
+  });
+  if(primeraVisible) select.value = primeraVisible.value;
+}
 function estadosPara(tipo){
   return tipo==='delivery'
     ? ['Pendiente','Preparando','En camino','Entregado']
@@ -839,6 +853,10 @@ function renderAdminResumen(){
 }
 
 function renderAdminInventario(){
+  const q = state.searchQueryInventario.trim().toLowerCase();
+  const filtered = q ? state.products.filter(p=>
+    p.nombre.toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q)
+  ) : state.products;
   return `
     <div class="panel">
       <div class="panel-head">
@@ -848,10 +866,13 @@ function renderAdminInventario(){
           <button class="btn btn-primary btn-sm" onclick="openProductForm()">+ Nuevo producto</button>
         </div>
       </div>
+      <div class="field" style="max-width:340px; margin-bottom:14px">
+        <input id="f-inventario-search" placeholder="🔎 Buscar producto o categoría..." value="${state.searchQueryInventario.replace(/"/g,'&quot;')}" oninput="setInventarioSearch(this.value)">
+      </div>
       <table>
         <thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Stock</th><th>Estado</th><th></th></tr></thead>
         <tbody>
-        ${state.products.map(p=>`
+        ${filtered.map(p=>`
           <tr>
             <td>${p.foto ? `<img class="thumb-sm" src="${p.foto}" alt="">` : '<span class="thumb-placeholder">—</span>'}${p.nombre}</td>
             <td><span class="pill">${p.categoria}</span></td>
@@ -865,9 +886,17 @@ function renderAdminInventario(){
           </tr>`).join('')}
         </tbody>
       </table>
-      ${state.products.length===0 ? '<div class="empty">Aún no hay productos registrados.</div>' : ''}
+      ${filtered.length===0 ? `<div class="empty">${state.products.length===0 ? 'Aún no hay productos registrados.' : 'Ningún producto coincide con tu búsqueda.'}</div>` : ''}
     </div>
   `;
+}
+function setInventarioSearch(v){
+  state.searchQueryInventario = v;
+  const input = document.getElementById('f-inventario-search');
+  const cursor = input ? input.selectionStart : null;
+  render();
+  const newInput = document.getElementById('f-inventario-search');
+  if(newInput && cursor!==null){ newInput.focus(); newInput.setSelectionRange(cursor, cursor); }
 }
 
 function openProductForm(id){
@@ -1618,9 +1647,12 @@ function abrirCotizacionForm(){
 
         <div style="border-top:1px solid var(--paper-line); margin:16px 0 12px; padding-top:12px">
           <label style="display:block; margin-bottom:8px; font-weight:700">Productos</label>
+          <div class="field" style="margin-bottom:8px">
+            <input type="text" placeholder="🔎 Buscar producto..." oninput="filtrarSelectProductos('f-cot-producto', this.value)">
+          </div>
           <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap">
             <div class="field" style="flex:1; min-width:180px; margin-bottom:0">
-              <select id="f-cot-producto">
+              <select id="f-cot-producto" size="1">
                 ${state.products.map(p=>`<option value="${p.id}">${p.nombre} (${fmt(p.precio)})</option>`).join('')}
               </select>
             </div>
@@ -1992,9 +2024,12 @@ function abrirKitForm(id){
 
         <div style="border-top:1px solid var(--paper-line); margin:14px 0 10px; padding-top:12px">
           <label style="display:block; margin-bottom:8px; font-weight:700">Productos del kit</label>
+          <div class="field" style="margin-bottom:8px">
+            <input type="text" placeholder="🔎 Buscar producto..." oninput="filtrarSelectProductos('f-kit-producto', this.value)">
+          </div>
           <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap">
             <div class="field" style="flex:1; min-width:180px; margin-bottom:0">
-              <select id="f-kit-producto">
+              <select id="f-kit-producto" size="1">
                 ${state.products.map(p=>`<option value="${p.id}">${p.nombre} (${fmt(p.precio)})</option>`).join('')}
               </select>
             </div>
