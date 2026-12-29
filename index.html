@@ -371,6 +371,7 @@ let state = {
   searchQuery: '',
   searchQueryClientes: '',
   searchQueryInventario: '',
+  searchCodigoInventario: '',
   searchQueryKitProducto: '',
   enviosNovedades: {},
   cotizaciones: [],
@@ -724,6 +725,18 @@ function filtrarSelectProductos(selectId, query){
   });
   if(primeraVisible) select.value = primeraVisible.value;
 }
+function filtrarSelectProductosPorCodigo(selectId, query){
+  const select = document.getElementById(selectId);
+  if(!select) return;
+  const q = query.trim();
+  let primeraVisible = null;
+  Array.from(select.options).forEach(opt=>{
+    const coincide = !q || opt.dataset.codigo === q;
+    opt.hidden = !coincide;
+    if(coincide && primeraVisible===null) primeraVisible = opt;
+  });
+  if(primeraVisible) select.value = primeraVisible.value;
+}
 function estadosPara(tipo){
   return tipo==='delivery'
     ? ['Pendiente','Preparando','En camino','Entregado']
@@ -873,10 +886,14 @@ function valorInventario(){
   return { costo, venta, utilidad: venta-costo };
 }
 function renderAdminInventario(){
+  const qCodigo = state.searchCodigoInventario.trim();
   const q = state.searchQueryInventario.trim().toLowerCase();
-  const filtered = q ? state.products.filter(p=>
-    p.nombre.toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q) || (p.codigo||'').toLowerCase().includes(q)
-  ) : state.products;
+  let filtered = state.products;
+  if(qCodigo){
+    filtered = filtered.filter(p=>(p.codigo||'')===qCodigo);
+  } else if(q){
+    filtered = filtered.filter(p=>p.nombre.toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q));
+  }
   const val = valorInventario();
   return `
     <div class="panel" style="background:var(--ink); color:#fff">
@@ -903,8 +920,13 @@ function renderAdminInventario(){
           <button class="btn btn-primary btn-sm" onclick="openProductForm()">+ Nuevo producto</button>
         </div>
       </div>
-      <div class="field" style="max-width:340px; margin-bottom:14px">
-        <input id="f-inventario-search" placeholder="🔎 Buscar por código, producto o categoría..." value="${state.searchQueryInventario.replace(/"/g,'&quot;')}" oninput="setInventarioSearch(this.value)">
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px">
+        <div class="field" style="width:160px; margin-bottom:0">
+          <input id="f-inventario-codigo" placeholder="# Código exacto" value="${state.searchCodigoInventario.replace(/"/g,'&quot;')}" oninput="setInventarioCodigo(this.value)">
+        </div>
+        <div class="field" style="max-width:340px; flex:1; margin-bottom:0">
+          <input id="f-inventario-search" placeholder="🔎 Buscar por producto o categoría..." value="${state.searchQueryInventario.replace(/"/g,'&quot;')}" oninput="setInventarioSearch(this.value)">
+        </div>
       </div>
       <table>
         <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Stock</th><th>Valor (costo)</th><th>Estado</th><th></th></tr></thead>
@@ -936,6 +958,14 @@ function setInventarioSearch(v){
   const cursor = input ? input.selectionStart : null;
   render();
   const newInput = document.getElementById('f-inventario-search');
+  if(newInput && cursor!==null){ newInput.focus(); newInput.setSelectionRange(cursor, cursor); }
+}
+function setInventarioCodigo(v){
+  state.searchCodigoInventario = v;
+  const input = document.getElementById('f-inventario-codigo');
+  const cursor = input ? input.selectionStart : null;
+  render();
+  const newInput = document.getElementById('f-inventario-codigo');
   if(newInput && cursor!==null){ newInput.focus(); newInput.setSelectionRange(cursor, cursor); }
 }
 
@@ -1739,13 +1769,18 @@ function abrirCotizacionForm(){
 
         <div style="border-top:1px solid var(--paper-line); margin:16px 0 12px; padding-top:12px">
           <label style="display:block; margin-bottom:8px; font-weight:700">Productos</label>
-          <div class="field" style="margin-bottom:8px">
-            <input type="text" placeholder="🔎 Buscar producto..." oninput="filtrarSelectProductos('f-cot-producto', this.value)">
+          <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap">
+            <div class="field" style="width:140px; margin-bottom:0">
+              <input type="text" placeholder="# Código exacto" oninput="filtrarSelectProductosPorCodigo('f-cot-producto', this.value)">
+            </div>
+            <div class="field" style="flex:1; min-width:160px; margin-bottom:0">
+              <input type="text" placeholder="🔎 Buscar por nombre..." oninput="filtrarSelectProductos('f-cot-producto', this.value)">
+            </div>
           </div>
           <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap">
             <div class="field" style="flex:1; min-width:180px; margin-bottom:0">
               <select id="f-cot-producto" size="1">
-                ${state.products.map(p=>`<option value="${p.id}">${p.nombre} (${fmt(p.precio)})</option>`).join('')}
+                ${state.products.map(p=>`<option value="${p.id}" data-codigo="${p.codigo||''}">[${p.codigo||'—'}] ${p.nombre} (${fmt(p.precio)})</option>`).join('')}
               </select>
             </div>
             <div class="field" style="width:80px; margin-bottom:0">
@@ -2116,13 +2151,18 @@ function abrirKitForm(id){
 
         <div style="border-top:1px solid var(--paper-line); margin:14px 0 10px; padding-top:12px">
           <label style="display:block; margin-bottom:8px; font-weight:700">Productos del kit</label>
-          <div class="field" style="margin-bottom:8px">
-            <input type="text" placeholder="🔎 Buscar producto..." oninput="filtrarSelectProductos('f-kit-producto', this.value)">
+          <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap">
+            <div class="field" style="width:140px; margin-bottom:0">
+              <input type="text" placeholder="# Código exacto" oninput="filtrarSelectProductosPorCodigo('f-kit-producto', this.value)">
+            </div>
+            <div class="field" style="flex:1; min-width:160px; margin-bottom:0">
+              <input type="text" placeholder="🔎 Buscar por nombre..." oninput="filtrarSelectProductos('f-kit-producto', this.value)">
+            </div>
           </div>
           <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap">
             <div class="field" style="flex:1; min-width:180px; margin-bottom:0">
               <select id="f-kit-producto" size="1">
-                ${state.products.map(p=>`<option value="${p.id}">${p.nombre} (${fmt(p.precio)})</option>`).join('')}
+                ${state.products.map(p=>`<option value="${p.id}" data-codigo="${p.codigo||''}">[${p.codigo||'—'}] ${p.nombre} (${fmt(p.precio)})</option>`).join('')}
               </select>
             </div>
             <div class="field" style="width:80px; margin-bottom:0">
@@ -2248,13 +2288,18 @@ function abrirCompraForm(){
 
         <div style="border-top:1px solid var(--paper-line); margin:14px 0 10px; padding-top:12px">
           <label style="display:block; margin-bottom:8px; font-weight:700">Productos comprados</label>
-          <div class="field" style="margin-bottom:8px">
-            <input type="text" placeholder="🔎 Buscar producto..." oninput="filtrarSelectProductos('f-compra-producto', this.value)">
+          <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap">
+            <div class="field" style="width:140px; margin-bottom:0">
+              <input type="text" placeholder="# Código exacto" oninput="filtrarSelectProductosPorCodigo('f-compra-producto', this.value)">
+            </div>
+            <div class="field" style="flex:1; min-width:160px; margin-bottom:0">
+              <input type="text" placeholder="🔎 Buscar por nombre..." oninput="filtrarSelectProductos('f-compra-producto', this.value)">
+            </div>
           </div>
           <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap">
             <div class="field" style="flex:1; min-width:180px; margin-bottom:0">
               <select id="f-compra-producto" size="1">
-                ${state.products.map(p=>`<option value="${p.id}">${p.nombre} (stock: ${p.stock}, costo actual: ${fmt(p.costo||0)})</option>`).join('')}
+                ${state.products.map(p=>`<option value="${p.id}" data-codigo="${p.codigo||''}">[${p.codigo||'—'}] ${p.nombre} (stock: ${p.stock}, costo actual: ${fmt(p.costo||0)})</option>`).join('')}
               </select>
             </div>
             <div class="field" style="width:80px; margin-bottom:0">
