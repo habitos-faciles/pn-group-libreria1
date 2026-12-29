@@ -381,6 +381,8 @@ let state = {
   kitItemsForm: [],
   kitViendo: null,
   kitSeleccionados: {},
+  compras: [],
+  compraItemsForm: [],
   cupones: [],
   cuponAplicado: null,
   clientesImportados: [],
@@ -411,6 +413,7 @@ const COL_CONFIG = 'configuracion';
 const COL_ENVIOS = 'envios_novedades';
 const COL_COTIZACIONES = 'cotizaciones';
 const COL_KITS = 'kits';
+const COL_COMPRAS = 'compras';
 
 function guardarProducto(p){
   if(!db) return;
@@ -510,6 +513,16 @@ function eliminarKitDB(id){
   if(!db) return;
   db.collection(COL_KITS).doc(id).delete()
     .catch(e=>{ console.error(e); toast('No se pudo eliminar el kit de la base de datos'); });
+}
+function guardarCompraDB(c){
+  if(!db) return;
+  db.collection(COL_COMPRAS).doc(c.id).set(c)
+    .catch(e=>{ console.error(e); toast('No se pudo guardar la compra en la base de datos'); });
+}
+function eliminarCompraDB(id){
+  if(!db) return;
+  db.collection(COL_COMPRAS).doc(id).delete()
+    .catch(e=>{ console.error(e); toast('No se pudo eliminar la compra de la base de datos'); });
 }
 
 function seedData(){
@@ -629,6 +642,11 @@ function activarSincronizacionEnVivo(seed){
     state.kits = snap.docs.map(d=>d.data());
     render();
   }, err=>console.error('Sincronización kits', err));
+
+  db.collection(COL_COMPRAS).onSnapshot(snap=>{
+    state.compras = snap.docs.map(d=>d.data());
+    render();
+  }, err=>console.error('Sincronización compras', err));
 }
 
 function showWelcome(){
@@ -797,7 +815,8 @@ function renderAdmin(){
     {k:'pedidos', label:'Pedidos'},
     {k:'clientes', label:'Clientes'},
     {k:'cotizaciones', label:'Cotizaciones'},
-    {k:'kits', label:'Kits'}
+    {k:'kits', label:'Kits'},
+    {k:'compras', label:'Compras'}
   ];
   const nav = `<div class="subnav">${tabs.map(t=>`<button class="${state.adminTab===t.k?'active':''}" onclick="setAdminTab('${t.k}')">${t.label}</button>`).join('')}<button style="margin-left:auto" onclick="logout('admin')">Cerrar sesión</button></div>`;
   let body='';
@@ -807,7 +826,8 @@ function renderAdmin(){
   else if(state.adminTab==='pedidos') body = renderAdminPedidos();
   else if(state.adminTab==='clientes') body = renderAdminClientes();
   else if(state.adminTab==='cotizaciones') body = renderAdminCotizaciones();
-  else body = renderAdminKits();
+  else if(state.adminTab==='kits') body = renderAdminKits();
+  else body = renderAdminCompras();
   return nav + body;
 }
 function setAdminTab(t){ state.adminTab=t; render(); }
@@ -828,6 +848,16 @@ function renderAdminResumen(){
     <div class="panel" style="margin-top:14px">
       <div class="panel-head"><h3>Ventas entregadas</h3></div>
       <div class="stat-card" style="max-width:220px"><div class="num">${fmt(ventas)}</div><div class="label">Total acumulado</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h3>💰 Costeo de inventario</h3></div>
+      <p style="font-size:13px; color:var(--ink-soft); margin:-4px 0 12px">Calculado con el costo de compra registrado en cada producto (ver pestaña Inventario y Compras).</p>
+      <div class="grid cards-4">
+        <div class="stat-card"><div class="num">${fmt(valorInventario().costo)}</div><div class="label">Valor a costo</div></div>
+        <div class="stat-card"><div class="num">${fmt(valorInventario().venta)}</div><div class="label">Valor a precio venta</div></div>
+        <div class="stat-card"><div class="num">${fmt(valorInventario().utilidad)}</div><div class="label">Utilidad potencial</div></div>
+        <div class="stat-card"><div class="num">${fmt(state.compras.reduce((s,c)=>s+c.total,0))}</div><div class="label">Total comprado histórico</div></div>
+      </div>
     </div>
     <div class="panel">
       <div class="panel-head"><h3>Productos con stock bajo</h3></div>
@@ -852,12 +882,34 @@ function renderAdminResumen(){
   `;
 }
 
+function valorInventario(){
+  let costo = 0, venta = 0;
+  state.products.forEach(p=>{ costo += (p.costo||0)*p.stock; venta += p.precio*p.stock; });
+  return { costo, venta, utilidad: venta-costo };
+}
 function renderAdminInventario(){
   const q = state.searchQueryInventario.trim().toLowerCase();
   const filtered = q ? state.products.filter(p=>
     p.nombre.toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q)
   ) : state.products;
+  const val = valorInventario();
   return `
+    <div class="panel" style="background:var(--ink); color:#fff">
+      <div style="display:flex; gap:28px; flex-wrap:wrap">
+        <div>
+          <div style="font-size:12px; opacity:.75">💰 Valor del inventario (a costo)</div>
+          <div style="font-family:'IBM Plex Mono'; font-weight:700; font-size:22px">${fmt(val.costo)}</div>
+        </div>
+        <div>
+          <div style="font-size:12px; opacity:.75">🏷️ Valor del inventario (a precio venta)</div>
+          <div style="font-family:'IBM Plex Mono'; font-weight:700; font-size:22px">${fmt(val.venta)}</div>
+        </div>
+        <div>
+          <div style="font-size:12px; opacity:.75">📈 Utilidad potencial</div>
+          <div style="font-family:'IBM Plex Mono'; font-weight:700; font-size:22px">${fmt(val.utilidad)}</div>
+        </div>
+      </div>
+    </div>
     <div class="panel">
       <div class="panel-head">
         <h3>Inventario y stock</h3>
@@ -870,14 +922,16 @@ function renderAdminInventario(){
         <input id="f-inventario-search" placeholder="🔎 Buscar producto o categoría..." value="${state.searchQueryInventario.replace(/"/g,'&quot;')}" oninput="setInventarioSearch(this.value)">
       </div>
       <table>
-        <thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Stock</th><th>Estado</th><th></th></tr></thead>
+        <thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Stock</th><th>Valor (costo)</th><th>Estado</th><th></th></tr></thead>
         <tbody>
         ${filtered.map(p=>`
           <tr>
             <td>${p.foto ? `<img class="thumb-sm" src="${p.foto}" alt="">` : '<span class="thumb-placeholder">—</span>'}${p.nombre}</td>
             <td><span class="pill">${p.categoria}</span></td>
             <td class="price">${fmt(p.precio)}</td>
+            <td class="price">${p.costo ? fmt(p.costo) : '<span style="color:var(--ink-soft)">—</span>'}</td>
             <td class="mono">${p.stock}</td>
+            <td class="price">${fmt((p.costo||0)*p.stock)}</td>
             <td>${p.stock<=p.stockMin ? '<span class="stamp-badge st-bajo">Stock bajo</span>' : '<span class="stamp-badge st-ok">OK</span>'}</td>
             <td style="white-space:nowrap">
               <button class="btn btn-outline btn-sm" onclick="openProductForm('${p.id}')">Editar</button>
@@ -920,10 +974,14 @@ function openProductForm(id){
         <div class="field"><label>Nombre del producto</label><input id="f-nombre" value="${p?p.nombre:''}"></div>
         <div class="field"><label>Categoría</label><select id="f-categoria">${catOptions}</select></div>
         <div class="form-row">
-          <div class="field"><label>Precio (S/)</label><input id="f-precio" type="number" step="0.10" min="0" value="${p?p.precio:''}"></div>
-          <div class="field"><label>Stock actual</label><input id="f-stock" type="number" min="0" value="${p?p.stock:''}"></div>
+          <div class="field"><label>Precio de venta (S/)</label><input id="f-precio" type="number" step="0.10" min="0" value="${p?p.precio:''}"></div>
+          <div class="field"><label>Costo de compra (S/)</label><input id="f-costo" type="number" step="0.10" min="0" value="${p&&p.costo?p.costo:''}" placeholder="0.00"></div>
         </div>
-        <div class="field"><label>Stock mínimo (alerta)</label><input id="f-stockmin" type="number" min="0" value="${p?p.stockMin:3}"></div>
+        <div class="form-row">
+          <div class="field"><label>Stock actual</label><input id="f-stock" type="number" min="0" value="${p?p.stock:''}"></div>
+          <div class="field"><label>Stock mínimo (alerta)</label><input id="f-stockmin" type="number" min="0" value="${p?p.stockMin:3}"></div>
+        </div>
+        <p style="font-size:12px; color:var(--ink-soft); margin:-6px 0 10px">El costo de compra se usa para calcular el valor de tu inventario — déjalo en blanco si todavía no lo conoces.</p>
         <div style="border-top:1px solid var(--paper-line); margin:14px 0 10px; padding-top:12px">
           <label style="display:block; margin-bottom:8px; font-weight:700">Ficha técnica (opcional — ideal para libros)</label>
         </div>
@@ -960,7 +1018,10 @@ function openBulkModal(){
       <div class="modal" style="max-width:580px">
         <h3>Carga masiva de productos</h3>
         <p style="font-size:13px; color:var(--ink-soft); margin-bottom:10px; line-height:1.5">
-          Sube un archivo Excel (.xlsx) o CSV con las columnas <strong>Nombre, Categoría, Precio, Stock, Stock Mínimo</strong> — el mismo formato que puedes exportar de tu sistema de facturación. Si el nombre de un producto ya existe, se actualizará su precio y stock.
+          Sube un archivo Excel (.xlsx) o CSV con las columnas <strong>Nombre, Categoría, Precio, Costo, Stock, Stock Mínimo</strong> — el mismo formato que puedes exportar de tu sistema de facturación. Si el nombre de un producto ya existe, se actualizará con los datos que traiga la fila.
+        </p>
+        <p style="font-size:12px; color:var(--ink-soft); margin:-4px 0 10px; line-height:1.5">
+          💡 Para cargar solo el <strong>costo inicial</strong> de productos que ya tienes registrados, sube un archivo con únicamente las columnas <strong>Nombre</strong> y <strong>Costo</strong> — el resto de datos del producto no se tocará.
         </p>
         <div style="display:flex; gap:8px; align-items:center; margin-bottom:14px; flex-wrap:wrap">
           <button type="button" class="btn btn-outline btn-sm" onclick="descargarPlantilla()">⬇ Descargar plantilla</button>
@@ -980,9 +1041,9 @@ function closeBulkModal(){ const m=document.getElementById('bulkModal'); if(m) m
 function descargarPlantilla(){
   try{
     const wsData = [
-      ['Nombre','Categoría','Precio','Stock','Stock Mínimo'],
-      ['Cuaderno cuadriculado 100 hojas','Útiles escolares',6.5,40,10],
-      ['Témperas x6 colores','Arte y manualidades',12.5,15,5]
+      ['Nombre','Categoría','Precio','Costo','Stock','Stock Mínimo'],
+      ['Cuaderno cuadriculado 100 hojas','Útiles escolares',6.5,3.8,40,10],
+      ['Témperas x6 colores','Arte y manualidades',12.5,7.2,15,5]
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
     const wb = XLSX.utils.book_new();
@@ -1020,24 +1081,47 @@ function getCampo(row, aliases){
 function procesarFilasBulk(rows){
   const aliasNombre=['nombre','producto','nombre del producto'];
   const aliasCat=['categoría','categoria'];
-  const aliasPrecio=['precio','precio (s/)','precio s/'];
+  const aliasPrecio=['precio','precio (s/)','precio s/','precio venta'];
+  const aliasCosto=['costo','costo (s/)','costo s/','costo unitario','costo de compra','precio costo','precio de costo'];
   const aliasStock=['stock','stock actual','cantidad'];
   const aliasStockMin=['stock mínimo','stock minimo','stock min','stockmin'];
 
   state.bulkPreview = rows.map(row=>{
     const nombre = (getCampo(row, aliasNombre)||'').toString().trim();
-    const categoria = (getCampo(row, aliasCat)||'').toString().trim();
-    const precio = parseFloat(getCampo(row, aliasPrecio));
-    const stock = parseInt(getCampo(row, aliasStock));
-    let stockMin = parseInt(getCampo(row, aliasStockMin));
-    if(isNaN(stockMin)) stockMin = 3;
+    const categoriaRaw = (getCampo(row, aliasCat)||'').toString().trim();
+    const precioRaw = parseFloat(getCampo(row, aliasPrecio));
+    const costoRaw = parseFloat(getCampo(row, aliasCosto));
+    const stockRaw = parseInt(getCampo(row, aliasStock));
+    const stockMinRaw = parseInt(getCampo(row, aliasStockMin));
+
     let error = null;
-    if(!nombre) error='Falta nombre';
-    else if(!categoria) error='Falta categoría';
-    else if(isNaN(precio) || precio<0) error='Precio inválido';
-    else if(isNaN(stock) || stock<0) error='Stock inválido';
-    const existe = state.products.some(p=>p.nombre.toLowerCase()===nombre.toLowerCase());
-    return { nombre, categoria, precio, stock, stockMin, error, accion: error ? null : (existe?'actualizar':'nuevo') };
+    if(!nombre){ error='Falta nombre'; return { nombre, error, accion:null }; }
+
+    const existente = state.products.find(p=>p.nombre.toLowerCase()===nombre.toLowerCase());
+
+    if(existente){
+      // Al actualizar, cualquier campo vacío conserva el valor que ya tenía el producto.
+      const categoria = categoriaRaw || existente.categoria;
+      const precio = isNaN(precioRaw) ? existente.precio : precioRaw;
+      const costo = isNaN(costoRaw) ? (existente.costo||0) : costoRaw;
+      const stock = isNaN(stockRaw) ? existente.stock : stockRaw;
+      const stockMin = isNaN(stockMinRaw) ? existente.stockMin : stockMinRaw;
+      if(precio<0) error='Precio inválido';
+      else if(costo<0) error='Costo inválido';
+      else if(stock<0) error='Stock inválido';
+      return { nombre, categoria, precio, costo, stock, stockMin, error, accion: error?null:'actualizar', soloCosto: categoriaRaw==='' && isNaN(precioRaw) && isNaN(stockRaw) && isNaN(stockMinRaw) && !isNaN(costoRaw) };
+    } else {
+      const categoria = categoriaRaw;
+      const precio = precioRaw;
+      const costo = isNaN(costoRaw) ? 0 : costoRaw;
+      const stock = stockRaw;
+      let stockMin = stockMinRaw;
+      if(isNaN(stockMin)) stockMin = 3;
+      if(!categoria) error='Falta categoría (producto nuevo)';
+      else if(isNaN(precio) || precio<0) error='Precio inválido (producto nuevo)';
+      else if(isNaN(stock) || stock<0) error='Stock inválido (producto nuevo)';
+      return { nombre, categoria, precio, costo, stock, stockMin, error, accion: error?null:'nuevo' };
+    }
   });
   renderBulkPreview();
 }
@@ -1055,14 +1139,15 @@ function renderBulkPreview(){
     </div>
     <div style="max-height:220px; overflow:auto; border:1px solid var(--paper-line); border-radius:6px">
       <table>
-        <thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Stock</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Stock</th><th>Estado</th></tr></thead>
         <tbody>
         ${state.bulkPreview.map(r=>`<tr>
           <td>${r.nombre||'—'}</td>
           <td>${r.categoria||'—'}</td>
-          <td class="price">${isNaN(r.precio)?'—':fmt(r.precio)}</td>
-          <td class="mono">${isNaN(r.stock)?'—':r.stock}</td>
-          <td>${r.error ? `<span style="color:var(--stamp); font-size:12px">${r.error}</span>` : (r.accion==='nuevo' ? '<span style="color:var(--forest); font-size:12px">Nuevo</span>' : '<span style="color:var(--blue); font-size:12px">Actualizar</span>')}</td>
+          <td class="price">${r.precio===undefined||isNaN(r.precio)?'—':fmt(r.precio)}</td>
+          <td class="price">${r.costo===undefined||isNaN(r.costo)?'—':fmt(r.costo)}</td>
+          <td class="mono">${r.stock===undefined||isNaN(r.stock)?'—':r.stock}</td>
+          <td>${r.error ? `<span style="color:var(--stamp); font-size:12px">${r.error}</span>` : (r.accion==='nuevo' ? '<span style="color:var(--forest); font-size:12px">Nuevo</span>' : (r.soloCosto ? '<span style="color:var(--blue); font-size:12px">Solo costo</span>' : '<span style="color:var(--blue); font-size:12px">Actualizar</span>'))}</td>
         </tr>`).join('')}
         </tbody>
       </table>
@@ -1082,10 +1167,10 @@ function confirmBulkImport(){
     if(!categoriasSet.has(r.categoria)){ categoriasSet.add(r.categoria); categoriasNuevas.push(r.categoria); }
     const existente = state.products.find(p=>p.nombre.toLowerCase()===r.nombre.toLowerCase());
     if(existente){
-      Object.assign(existente, { categoria:r.categoria, precio:r.precio, stock:r.stock, stockMin:r.stockMin });
+      Object.assign(existente, { categoria:r.categoria, precio:r.precio, costo:r.costo, stock:r.stock, stockMin:r.stockMin });
       productosAfectados.push(existente);
     } else {
-      const nuevo = { id:nextId('p', state.products), nombre:r.nombre, categoria:r.categoria, precio:r.precio, stock:r.stock, stockMin:r.stockMin, foto:'' };
+      const nuevo = { id:nextId('p', state.products), nombre:r.nombre, categoria:r.categoria, precio:r.precio, costo:r.costo||0, stock:r.stock, stockMin:r.stockMin, foto:'' };
       state.products.push(nuevo);
       productosAfectados.push(nuevo);
     }
@@ -1118,6 +1203,8 @@ function saveProduct(id){
   const nombre = document.getElementById('f-nombre').value.trim();
   const categoria = document.getElementById('f-categoria').value;
   const precio = parseFloat(document.getElementById('f-precio').value);
+  let costo = parseFloat(document.getElementById('f-costo').value);
+  if(isNaN(costo)) costo = 0;
   const stock = parseInt(document.getElementById('f-stock').value);
   const stockMin = parseInt(document.getElementById('f-stockmin').value);
   const foto = document.getElementById('f-foto-data').value;
@@ -1131,9 +1218,9 @@ function saveProduct(id){
   let producto;
   if(id){
     producto = productById(id);
-    Object.assign(producto, {nombre, categoria, precio, stock, stockMin, foto, autor, tamano, paginas, tapa, papel, descripcion});
+    Object.assign(producto, {nombre, categoria, precio, costo, stock, stockMin, foto, autor, tamano, paginas, tapa, papel, descripcion});
   } else {
-    producto = { id:nextId('p', state.products), nombre, categoria, precio, stock, stockMin, foto, autor, tamano, paginas, tapa, papel, descripcion };
+    producto = { id:nextId('p', state.products), nombre, categoria, precio, costo, stock, stockMin, foto, autor, tamano, paginas, tapa, papel, descripcion };
     state.products.push(producto);
   }
   closeModal(); toast('Producto guardado'); render();
@@ -2107,6 +2194,189 @@ function eliminarKit(id){
   state.kits = state.kits.filter(k=>k.id!==id);
   toast('Kit eliminado'); render();
   eliminarKitDB(id);
+}
+
+/* ================= COMPRAS (INGRESOS DE INVENTARIO) ================= */
+function renderAdminCompras(){
+  const lista = [...state.compras].sort((a,b)=> (b.fecha||'').localeCompare(a.fecha||'') || b.id.localeCompare(a.id));
+  const totalComprado = state.compras.reduce((s,c)=>s+c.total,0);
+  return `
+    <div class="panel">
+      <div class="panel-head"><h3>Compras a proveedores</h3><button class="btn btn-primary btn-sm" onclick="abrirCompraForm()">+ Registrar compra</button></div>
+      <p style="font-size:13px; color:var(--ink-soft); margin:-4px 0 14px">Cada compra registrada ingresa stock a tu inventario y actualiza el costo promedio de cada producto. El valor total de tu inventario se calcula en la pestaña Inventario.</p>
+      <div style="font-size:13px; color:var(--ink-soft); margin-bottom:10px">Total histórico comprado: <strong style="color:var(--ink)">${fmt(totalComprado)}</strong></div>
+      <table>
+        <thead><tr><th>Fecha</th><th>Proveedor</th><th>RUC</th><th>Productos</th><th>Total</th><th></th></tr></thead>
+        <tbody>
+        ${lista.map(c=>`
+          <tr>
+            <td class="mono">${c.fecha}</td>
+            <td>${c.proveedor}</td>
+            <td class="mono">${c.ruc||'—'}</td>
+            <td class="mono">${c.items.length}</td>
+            <td class="price">${fmt(c.total)}</td>
+            <td style="white-space:nowrap">
+              <button class="btn btn-outline btn-sm" onclick="verCompra('${c.id}')">Ver</button>
+              <button class="btn btn-danger btn-sm" onclick="eliminarCompra('${c.id}')">Eliminar</button>
+            </td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      ${lista.length===0 ? '<div class="empty">Todavía no has registrado ninguna compra.</div>' : ''}
+    </div>
+  `;
+}
+
+function abrirCompraForm(){
+  state.compraItemsForm = [];
+  const hoy = new Date().toISOString().slice(0,10);
+  const html = `
+    <div class="modal-backdrop" id="compraModal" onclick="if(event.target===this) cerrarCompraForm()">
+      <div class="modal" style="max-width:580px">
+        <h3>Registrar compra a proveedor</h3>
+        <div class="form-row">
+          <div class="field"><label>Proveedor (razón social)</label><input id="f-compra-proveedor" placeholder="Ej. Distribuidora Escolar SAC"></div>
+          <div class="field"><label>RUC</label><input id="f-compra-ruc" placeholder="20xxxxxxxxx"></div>
+        </div>
+        <div class="field"><label>Dirección del proveedor (opcional)</label><input id="f-compra-direccion" placeholder="Dirección fiscal"></div>
+        <div class="field" style="max-width:200px"><label>Fecha de compra</label><input id="f-compra-fecha" type="date" value="${hoy}"></div>
+
+        <div style="border-top:1px solid var(--paper-line); margin:14px 0 10px; padding-top:12px">
+          <label style="display:block; margin-bottom:8px; font-weight:700">Productos comprados</label>
+          <div class="field" style="margin-bottom:8px">
+            <input type="text" placeholder="🔎 Buscar producto..." oninput="filtrarSelectProductos('f-compra-producto', this.value)">
+          </div>
+          <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap">
+            <div class="field" style="flex:1; min-width:180px; margin-bottom:0">
+              <select id="f-compra-producto" size="1">
+                ${state.products.map(p=>`<option value="${p.id}">${p.nombre} (stock: ${p.stock}, costo actual: ${fmt(p.costo||0)})</option>`).join('')}
+              </select>
+            </div>
+            <div class="field" style="width:80px; margin-bottom:0">
+              <label style="font-size:10px">Cant.</label>
+              <input id="f-compra-cantidad" type="number" min="1" value="1">
+            </div>
+            <div class="field" style="width:100px; margin-bottom:0">
+              <label style="font-size:10px">Costo unit. (S/)</label>
+              <input id="f-compra-costo" type="number" step="0.10" min="0">
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="agregarItemCompra()">+ Agregar</button>
+          </div>
+        </div>
+        <div id="compra-items-lista">${renderCompraItemsFormHtml()}</div>
+
+        <div style="display:flex; gap:8px; margin-top:16px; justify-content:flex-end">
+          <button class="btn btn-outline" onclick="cerrarCompraForm()">Cancelar</button>
+          <button class="btn btn-primary" onclick="guardarCompra()">Registrar compra</button>
+        </div>
+      </div>
+    </div>`;
+  document.getElementById('content').insertAdjacentHTML('beforeend', html);
+}
+function cerrarCompraForm(){ const m=document.getElementById('compraModal'); if(m) m.remove(); state.compraItemsForm=[]; }
+
+function renderCompraItemsFormHtml(){
+  if(state.compraItemsForm.length===0) return '<div class="empty" style="padding:16px">Todavía no agregaste productos.</div>';
+  const total = state.compraItemsForm.reduce((s,i)=>s+i.cantidad*i.costo,0);
+  return `
+    <table>
+      <thead><tr><th>Producto</th><th>Cant.</th><th>Costo unit.</th><th>Subtotal</th><th></th></tr></thead>
+      <tbody>
+      ${state.compraItemsForm.map((i,idx)=>`<tr>
+        <td>${i.nombre}</td>
+        <td class="mono">${i.cantidad}</td>
+        <td class="mono">${fmt(i.costo)}</td>
+        <td class="mono">${fmt(i.cantidad*i.costo)}</td>
+        <td><button type="button" class="btn btn-danger btn-sm" onclick="quitarItemCompra(${idx})">✕</button></td>
+      </tr>`).join('')}
+      </tbody>
+    </table>
+    <div style="text-align:right; font-family:'IBM Plex Mono'; font-weight:600; font-size:15px; margin-top:8px">Total: ${fmt(total)}</div>
+  `;
+}
+function agregarItemCompra(){
+  const productId = document.getElementById('f-compra-producto').value;
+  const cantidad = parseInt(document.getElementById('f-compra-cantidad').value);
+  const costo = parseFloat(document.getElementById('f-compra-costo').value);
+  const p = productById(productId);
+  if(!p || !cantidad || cantidad<1){ toast('Elige un producto y una cantidad válida'); return; }
+  if(isNaN(costo) || costo<0){ toast('Ingresa el costo unitario de compra'); return; }
+  state.compraItemsForm.push({ productId, nombre:p.nombre, cantidad, costo });
+  document.getElementById('compra-items-lista').innerHTML = renderCompraItemsFormHtml();
+  document.getElementById('f-compra-costo').value = '';
+}
+function quitarItemCompra(idx){
+  state.compraItemsForm.splice(idx,1);
+  document.getElementById('compra-items-lista').innerHTML = renderCompraItemsFormHtml();
+}
+function guardarCompra(){
+  const proveedor = document.getElementById('f-compra-proveedor').value.trim();
+  const ruc = document.getElementById('f-compra-ruc').value.trim();
+  const direccion = document.getElementById('f-compra-direccion').value.trim();
+  const fecha = document.getElementById('f-compra-fecha').value || new Date().toISOString().slice(0,10);
+  if(!proveedor){ toast('Escribe el nombre del proveedor'); return; }
+  if(state.compraItemsForm.length===0){ toast('Agrega al menos un producto'); return; }
+
+  const total = state.compraItemsForm.reduce((s,i)=>s+i.cantidad*i.costo,0);
+  const compra = {
+    id: nextId('c', state.compras),
+    proveedor, ruc, direccion, fecha,
+    items: state.compraItemsForm,
+    total
+  };
+
+  // Actualiza stock y costo promedio ponderado de cada producto afectado
+  const productosAfectados = [];
+  compra.items.forEach(i=>{
+    const p = productById(i.productId);
+    if(!p) return;
+    const stockAntes = p.stock;
+    const costoAntes = p.costo || 0;
+    const stockNuevo = stockAntes + i.cantidad;
+    const costoNuevo = stockNuevo>0 ? ((stockAntes*costoAntes) + (i.cantidad*i.costo)) / stockNuevo : i.costo;
+    p.stock = stockNuevo;
+    p.costo = Math.round(costoNuevo*100)/100;
+    productosAfectados.push(p);
+  });
+
+  state.compras.push(compra);
+  cerrarCompraForm();
+  toast(`Compra registrada — stock y costo actualizados (${compra.items.length} producto(s))`);
+  render();
+
+  guardarCompraDB(compra);
+  productosAfectados.forEach(p=>guardarProducto(p));
+}
+function verCompra(id){
+  const c = state.compras.find(x=>x.id===id);
+  if(!c) return;
+  const html = `
+    <div class="modal-backdrop" id="verCompraModal" onclick="if(event.target===this) cerrarVerCompra()">
+      <div class="modal" style="max-width:480px">
+        <h3>Compra ${c.id}</h3>
+        <p style="font-size:13px; color:var(--ink-soft); margin-bottom:4px"><strong>${c.proveedor}</strong> ${c.ruc?`· RUC ${c.ruc}`:''}</p>
+        ${c.direccion ? `<p style="font-size:12px; color:var(--ink-soft); margin-bottom:10px">${c.direccion}</p>` : ''}
+        <p style="font-size:12px; color:var(--ink-soft); margin-bottom:10px">Fecha: ${c.fecha}</p>
+        <table>
+          <thead><tr><th>Producto</th><th>Cant.</th><th>Costo unit.</th><th>Subtotal</th></tr></thead>
+          <tbody>
+          ${c.items.map(i=>`<tr><td>${i.nombre}</td><td class="mono">${i.cantidad}</td><td class="mono">${fmt(i.costo)}</td><td class="mono">${fmt(i.cantidad*i.costo)}</td></tr>`).join('')}
+          </tbody>
+        </table>
+        <div style="text-align:right; font-family:'IBM Plex Mono'; font-weight:600; font-size:16px; margin-top:8px">Total: ${fmt(c.total)}</div>
+        <div style="display:flex; gap:8px; margin-top:16px; justify-content:flex-end">
+          <button class="btn btn-outline" onclick="cerrarVerCompra()">Cerrar</button>
+        </div>
+      </div>
+    </div>`;
+  document.getElementById('content').insertAdjacentHTML('beforeend', html);
+}
+function cerrarVerCompra(){ const m=document.getElementById('verCompraModal'); if(m) m.remove(); }
+function eliminarCompra(id){
+  if(!confirm('¿Eliminar este registro de compra?\n\nOjo: esto NO revierte el stock ni el costo que ya se actualizó en los productos — solo borra el historial de esta compra.')) return;
+  state.compras = state.compras.filter(c=>c.id!==id);
+  toast('Registro de compra eliminado'); render();
+  eliminarCompraDB(id);
 }
 
 /* ================= CLIENTE ================= */
