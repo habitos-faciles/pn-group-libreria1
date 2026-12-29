@@ -706,6 +706,12 @@ function productById(id){ return state.products.find(p=>p.id===id); }
 function nextId(prefix, list){
   let n = 1; while(list.some(x=>x.id === prefix+n)) n++; return prefix+n;
 }
+function nextCodigoProducto(extra){
+  let max = 0;
+  state.products.forEach(p=>{ const n = parseInt(p.codigo); if(!isNaN(n) && n>max) max = n; });
+  if(extra) extra.forEach(n=>{ if(!isNaN(n) && n>max) max = n; });
+  return String(max+1);
+}
 function filtrarSelectProductos(selectId, query){
   const select = document.getElementById(selectId);
   if(!select) return;
@@ -869,7 +875,7 @@ function valorInventario(){
 function renderAdminInventario(){
   const q = state.searchQueryInventario.trim().toLowerCase();
   const filtered = q ? state.products.filter(p=>
-    p.nombre.toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q)
+    p.nombre.toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q) || (p.codigo||'').toLowerCase().includes(q)
   ) : state.products;
   const val = valorInventario();
   return `
@@ -898,13 +904,14 @@ function renderAdminInventario(){
         </div>
       </div>
       <div class="field" style="max-width:340px; margin-bottom:14px">
-        <input id="f-inventario-search" placeholder="🔎 Buscar producto o categoría..." value="${state.searchQueryInventario.replace(/"/g,'&quot;')}" oninput="setInventarioSearch(this.value)">
+        <input id="f-inventario-search" placeholder="🔎 Buscar por código, producto o categoría..." value="${state.searchQueryInventario.replace(/"/g,'&quot;')}" oninput="setInventarioSearch(this.value)">
       </div>
       <table>
-        <thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Stock</th><th>Valor (costo)</th><th>Estado</th><th></th></tr></thead>
+        <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Stock</th><th>Valor (costo)</th><th>Estado</th><th></th></tr></thead>
         <tbody>
         ${filtered.map(p=>`
           <tr>
+            <td class="mono">${p.codigo || '<span style="color:var(--ink-soft)">—</span>'}</td>
             <td>${p.foto ? `<img class="thumb-sm" src="${p.foto}" alt="">` : '<span class="thumb-placeholder">—</span>'}${p.nombre}</td>
             <td><span class="pill">${p.categoria}</span></td>
             <td class="price">${fmt(p.precio)}</td>
@@ -950,7 +957,10 @@ function openProductForm(id){
           </div>
           <input type="hidden" id="f-foto-data" value="${p&&p.foto?p.foto:''}">
         </div>
-        <div class="field"><label>Nombre del producto</label><input id="f-nombre" value="${p?p.nombre:''}"></div>
+        <div class="form-row">
+          <div class="field"><label>Código</label><input id="f-codigo" value="${p?(p.codigo||''):nextCodigoProducto()}"></div>
+          <div class="field"><label>Nombre del producto</label><input id="f-nombre" value="${p?p.nombre:''}"></div>
+        </div>
         <div class="field"><label>Categoría</label><select id="f-categoria">${catOptions}</select></div>
         <div class="form-row">
           <div class="field"><label>Precio de venta (S/)</label><input id="f-precio" type="number" step="0.10" min="0" value="${p?p.precio:''}"></div>
@@ -1020,9 +1030,9 @@ function closeBulkModal(){ const m=document.getElementById('bulkModal'); if(m) m
 function descargarPlantilla(){
   try{
     const wsData = [
-      ['Nombre','Categoría','Precio','Costo','Stock','Stock Mínimo'],
-      ['Cuaderno cuadriculado 100 hojas','Útiles escolares',6.5,3.8,40,10],
-      ['Témperas x6 colores','Arte y manualidades',12.5,7.2,15,5]
+      ['Código','Nombre','Categoría','Precio','Costo','Stock','Stock Mínimo'],
+      [236,'Cuaderno cuadriculado 100 hojas','Útiles escolares',6.5,3.8,40,10],
+      [237,'Témperas x6 colores','Arte y manualidades',12.5,7.2,15,5]
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
     const wb = XLSX.utils.book_new();
@@ -1058,6 +1068,7 @@ function getCampo(row, aliases){
 }
 
 function procesarFilasBulk(rows){
+  const aliasCodigo=['código','codigo','cod','cod.','sku'];
   const aliasNombre=['nombre','producto','nombre del producto'];
   const aliasCat=['categoría','categoria'];
   const aliasPrecio=['precio','precio (s/)','precio s/','precio venta'];
@@ -1066,6 +1077,7 @@ function procesarFilasBulk(rows){
   const aliasStockMin=['stock mínimo','stock minimo','stock min','stockmin'];
 
   state.bulkPreview = rows.map(row=>{
+    const codigoRaw = (getCampo(row, aliasCodigo)||'').toString().trim();
     const nombre = (getCampo(row, aliasNombre)||'').toString().trim();
     const categoriaRaw = (getCampo(row, aliasCat)||'').toString().trim();
     const precioRaw = parseFloat(getCampo(row, aliasPrecio));
@@ -1077,9 +1089,17 @@ function procesarFilasBulk(rows){
     if(!nombre){ error='Falta nombre'; return { nombre, error, accion:null }; }
 
     const existente = state.products.find(p=>p.nombre.toLowerCase()===nombre.toLowerCase());
+    const soloDetalles = categoriaRaw==='' && isNaN(precioRaw) && isNaN(stockRaw) && isNaN(stockMinRaw);
+    let etiquetaParcial = null;
+    if(soloDetalles && (!isNaN(costoRaw) || codigoRaw)){
+      if(!isNaN(costoRaw) && codigoRaw) etiquetaParcial = 'Costo y código';
+      else if(!isNaN(costoRaw)) etiquetaParcial = 'Solo costo';
+      else etiquetaParcial = 'Solo código';
+    }
 
     if(existente){
       // Al actualizar, cualquier campo vacío conserva el valor que ya tenía el producto.
+      const codigo = codigoRaw || (existente.codigo||'');
       const categoria = categoriaRaw || existente.categoria;
       const precio = isNaN(precioRaw) ? existente.precio : precioRaw;
       const costo = isNaN(costoRaw) ? (existente.costo||0) : costoRaw;
@@ -1088,8 +1108,9 @@ function procesarFilasBulk(rows){
       if(precio<0) error='Precio inválido';
       else if(costo<0) error='Costo inválido';
       else if(stock<0) error='Stock inválido';
-      return { nombre, categoria, precio, costo, stock, stockMin, error, accion: error?null:'actualizar', soloCosto: categoriaRaw==='' && isNaN(precioRaw) && isNaN(stockRaw) && isNaN(stockMinRaw) && !isNaN(costoRaw) };
+      return { codigo, nombre, categoria, precio, costo, stock, stockMin, error, accion: error?null:'actualizar', soloCosto: etiquetaParcial };
     } else {
+      const codigo = codigoRaw; // si viene vacío, se autogenera al confirmar la importación
       const categoria = categoriaRaw;
       const precio = precioRaw;
       const costo = isNaN(costoRaw) ? 0 : costoRaw;
@@ -1099,7 +1120,7 @@ function procesarFilasBulk(rows){
       if(!categoria) error='Falta categoría (producto nuevo)';
       else if(isNaN(precio) || precio<0) error='Precio inválido (producto nuevo)';
       else if(isNaN(stock) || stock<0) error='Stock inválido (producto nuevo)';
-      return { nombre, categoria, precio, costo, stock, stockMin, error, accion: error?null:'nuevo' };
+      return { codigo, nombre, categoria, precio, costo, stock, stockMin, error, accion: error?null:'nuevo' };
     }
   });
   renderBulkPreview();
@@ -1118,15 +1139,16 @@ function renderBulkPreview(){
     </div>
     <div style="max-height:220px; overflow:auto; border:1px solid var(--paper-line); border-radius:6px">
       <table>
-        <thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Stock</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Stock</th><th>Estado</th></tr></thead>
         <tbody>
         ${state.bulkPreview.map(r=>`<tr>
+          <td class="mono">${r.codigo || (r.accion==='nuevo' ? '<span style="color:var(--ink-soft)">auto</span>' : '—')}</td>
           <td>${r.nombre||'—'}</td>
           <td>${r.categoria||'—'}</td>
           <td class="price">${r.precio===undefined||isNaN(r.precio)?'—':fmt(r.precio)}</td>
           <td class="price">${r.costo===undefined||isNaN(r.costo)?'—':fmt(r.costo)}</td>
           <td class="mono">${r.stock===undefined||isNaN(r.stock)?'—':r.stock}</td>
-          <td>${r.error ? `<span style="color:var(--stamp); font-size:12px">${r.error}</span>` : (r.accion==='nuevo' ? '<span style="color:var(--forest); font-size:12px">Nuevo</span>' : (r.soloCosto ? '<span style="color:var(--blue); font-size:12px">Solo costo</span>' : '<span style="color:var(--blue); font-size:12px">Actualizar</span>'))}</td>
+          <td>${r.error ? `<span style="color:var(--stamp); font-size:12px">${r.error}</span>` : (r.accion==='nuevo' ? '<span style="color:var(--forest); font-size:12px">Nuevo</span>' : (r.soloCosto ? `<span style="color:var(--blue); font-size:12px">${r.soloCosto}</span>` : '<span style="color:var(--blue); font-size:12px">Actualizar</span>'))}</td>
         </tr>`).join('')}
         </tbody>
       </table>
@@ -1142,14 +1164,17 @@ function confirmBulkImport(){
   const categoriasSet = new Set(state.categories);
   const categoriasNuevas = [];
   const productosAfectados = [];
+  const codigosUsadosEnLote = [];
   state.bulkPreview.filter(r=>!r.error).forEach(r=>{
     if(!categoriasSet.has(r.categoria)){ categoriasSet.add(r.categoria); categoriasNuevas.push(r.categoria); }
     const existente = state.products.find(p=>p.nombre.toLowerCase()===r.nombre.toLowerCase());
     if(existente){
-      Object.assign(existente, { categoria:r.categoria, precio:r.precio, costo:r.costo, stock:r.stock, stockMin:r.stockMin });
+      Object.assign(existente, { codigo:r.codigo, categoria:r.categoria, precio:r.precio, costo:r.costo, stock:r.stock, stockMin:r.stockMin });
       productosAfectados.push(existente);
     } else {
-      const nuevo = { id:nextId('p', state.products), nombre:r.nombre, categoria:r.categoria, precio:r.precio, costo:r.costo||0, stock:r.stock, stockMin:r.stockMin, foto:'' };
+      let codigo = r.codigo;
+      if(!codigo){ codigo = nextCodigoProducto(codigosUsadosEnLote); codigosUsadosEnLote.push(parseInt(codigo)); }
+      const nuevo = { id:nextId('p', state.products), codigo, nombre:r.nombre, categoria:r.categoria, precio:r.precio, costo:r.costo||0, stock:r.stock, stockMin:r.stockMin, foto:'' };
       state.products.push(nuevo);
       productosAfectados.push(nuevo);
     }
@@ -1179,6 +1204,7 @@ function handlePhotoSelect(input){
 }
 
 function saveProduct(id){
+  const codigo = document.getElementById('f-codigo').value.trim();
   const nombre = document.getElementById('f-nombre').value.trim();
   const categoria = document.getElementById('f-categoria').value;
   const precio = parseFloat(document.getElementById('f-precio').value);
@@ -1197,9 +1223,9 @@ function saveProduct(id){
   let producto;
   if(id){
     producto = productById(id);
-    Object.assign(producto, {nombre, categoria, precio, costo, stock, stockMin, foto, autor, tamano, paginas, tapa, papel, descripcion});
+    Object.assign(producto, {codigo, nombre, categoria, precio, costo, stock, stockMin, foto, autor, tamano, paginas, tapa, papel, descripcion});
   } else {
-    producto = { id:nextId('p', state.products), nombre, categoria, precio, costo, stock, stockMin, foto, autor, tamano, paginas, tapa, papel, descripcion };
+    producto = { id:nextId('p', state.products), codigo: (codigo||nextCodigoProducto()), nombre, categoria, precio, costo, stock, stockMin, foto, autor, tamano, paginas, tapa, papel, descripcion };
     state.products.push(producto);
   }
   closeModal(); toast('Producto guardado'); render();
