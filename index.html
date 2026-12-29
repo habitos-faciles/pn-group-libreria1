@@ -255,7 +255,7 @@
 
   <div id="content"></div>
 
-  <p class="foot-note">Librería Bazar Maty — los pedidos se sincronizan en la nube entre cliente, administración y repartidor. <button class="link-reset" onclick="resetAll()">Restablecer datos de ejemplo</button></p>
+  <p class="foot-note">Librería Bazar Maty — los pedidos se sincronizan en la nube entre cliente, administración y repartidor.</p>
 </div>
 <div class="toast-wrap" id="toastWrap"></div>
 
@@ -694,28 +694,6 @@ function reiniciarActividadNegocio(){
     borrarColeccion(COL_ENVIOS)
   ]);
 }
-function resetAll(){
-  const seed = seedData();
-  state.categories = seed.categories; state.products = seed.products; state.orders = seed.orders; state.cart = [];
-  render();
-  toast('Datos de ejemplo restablecidos');
-  if(!db) return;
-  const borrarColeccion = (col)=> db.collection(col).get().then(snap=>{
-    const batch = db.batch();
-    snap.docs.forEach(d=>batch.delete(d.ref));
-    return batch.commit();
-  });
-  Promise.all([borrarColeccion(COL_PRODUCTOS), borrarColeccion(COL_CATEGORIAS), borrarColeccion(COL_PEDIDOS), borrarColeccion(COL_CUPONES)])
-    .then(()=>{
-      yaSembrado = { productos:false, categorias:false, pedidos:false, cupones:false };
-      seed.products.forEach(p=>guardarProducto(p));
-      seed.categories.forEach(c=>guardarCategoriaDB(c));
-      seed.orders.forEach(o=>guardarPedido(o));
-      guardarCuponDB({ codigo:'SALUD10', porcentaje:10, activo:true, descripcion:'Promo del mes — manuales de salud y familia' });
-    })
-    .catch(e=>console.error(e));
-}
-
 /* ---------- Utilidades ---------- */
 function fmt(n){ return 'S/ ' + Number(n).toFixed(2); }
 function toast(msg){
