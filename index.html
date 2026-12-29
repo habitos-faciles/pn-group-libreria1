@@ -558,6 +558,7 @@ function loadData(){
   showWelcome();
   activarSincronizacionEnVivo(seed);
   verificarConexion();
+  setInterval(verificarConexion, 45000);
 }
 
 /* Escucha cambios en tiempo real en cada colección. Cada documento sembrado
@@ -757,7 +758,7 @@ function render(){
     content.innerHTML = renderLogin(state.role);
     return;
   }
-  if(state.role==='admin') content.innerHTML = renderAdmin();
+  if(state.role==='admin'){ content.innerHTML = renderAdmin(); renderEstadoConexion(); }
   else if(state.role==='cliente') content.innerHTML = renderCliente();
   else content.innerHTML = renderRepartidor();
 }
@@ -818,7 +819,7 @@ function renderAdmin(){
     {k:'kits', label:'Kits'},
     {k:'compras', label:'Compras'}
   ];
-  const nav = `<div class="subnav">${tabs.map(t=>`<button class="${state.adminTab===t.k?'active':''}" onclick="setAdminTab('${t.k}')">${t.label}</button>`).join('')}<button style="margin-left:auto" onclick="logout('admin')">Cerrar sesión</button></div>`;
+  const nav = `<div class="subnav">${tabs.map(t=>`<button class="${state.adminTab===t.k?'active':''}" onclick="setAdminTab('${t.k}')">${t.label}</button>`).join('')}<span id="estadoConexion" style="margin-left:auto; font-size:12px; font-weight:600; align-self:center; padding:0 10px"></span><button onclick="logout('admin')">Cerrar sesión</button></div>`;
   let body='';
   if(state.adminTab==='resumen') body = renderAdminResumen();
   else if(state.adminTab==='inventario') body = renderAdminInventario();
